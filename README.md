@@ -2,6 +2,8 @@
 
 Site local para baixar áudio, gerar MIDI e abrir sites de separação de voz.
 
+O site também separa a voz da música (Demucs).
+
 ## Como usar (Windows)
 
 1. Baixe ou clone o repositório.

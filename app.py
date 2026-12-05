@@ -6,6 +6,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,6 +16,7 @@ from urllib.parse import parse_qs, quote, urlparse
 AQUI = Path(__file__).resolve().parent
 CONFIG = Path.home() / ".piano_studio.json"
 PADRAO = Path.home() / "Downloads" / "PianoStudio"
+DEMUCS = Path(os.environ.get("PIANO_DEMUCS", Path.home() / "demucs_env" / "Scripts" / "python.exe"))
 PORTA = int(os.environ.get("PIANO_PORTA", "8765"))
 TOKEN = secrets.token_hex(16)
 AUDIOS = {".wav", ".mp3", ".m4a", ".flac", ".ogg"}
@@ -87,8 +89,29 @@ def arquivo_seguro(nome):
     return caminho
 
 
+def separar(entrada, qualidade):
+    """Gera dois audios: so a voz e sem a voz. Devolve os caminhos."""
+    base = re.sub(r" \((so voz|sem voz)\)$", "", entrada.stem)
+    voz = PASTA / f"{base} (so voz).wav"
+    fundo = PASTA / f"{base} (sem voz).wav"
+    if entrada in (voz, fundo):
+        raise RuntimeError("Esse audio ja foi separado. Escolha a musica original ou 'Usar como esta'.")
+    if not DEMUCS.is_file():
+        raise RuntimeError("Separador nao instalado. Feche tudo e abra o iniciar.bat de novo.")
+    modelo = "htdemucs_ft" if qualidade == "melhor" else "htdemucs"
+    with tempfile.TemporaryDirectory(dir=PASTA) as temp:
+        rodar([str(DEMUCS), "-m", "demucs", "-n", modelo, "--two-stems=vocals",
+               "--filename", "{stem}.{ext}", "-o", temp, str(entrada)])
+        os.replace(Path(temp) / modelo / "vocals.wav", voz)
+        os.replace(Path(temp) / modelo / "no_vocals.wav", fundo)
+    return voz, fundo
+
+
 def converter(d):
     entrada = arquivo_seguro(d["arquivo"])
+    if d.get("preparo") in ("voz", "fundo"):
+        voz, fundo = separar(entrada, d.get("qualidade"))
+        entrada = voz if d["preparo"] == "voz" else fundo
     modo = "melodia" if d.get("modo") == "melodia" else "completo"
 
     def numero(chave, menor, maior):
@@ -179,6 +202,9 @@ class Site(BaseHTTPRequestHandler):
                     return self.enviar(200, {"pasta": str(PASTA)})
                 if url.path == "/baixar":
                     return self.enviar(200, {"nome": baixar(dados["link"].strip())})
+                if url.path == "/separar":
+                    voz, fundo = separar(arquivo_seguro(dados["arquivo"]), dados.get("qualidade"))
+                    return self.enviar(200, {"voz": voz.name, "fundo": fundo.name})
                 if url.path == "/midi":
                     return self.enviar(200, converter(dados))
             self.enviar(404, {"erro": "Nao existe."})

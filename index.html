@@ -49,6 +49,8 @@ label{font-size:.9rem;display:block}label b{color:var(--cor)}
 <h2>2. Gerar MIDI</h2>
 <div class="linha"><select id="arquivo"></select><button class="sec" id="bEscolher">Escolher do PC</button><input type="file" id="upload" accept=".wav,.mp3,.m4a,.flac,.ogg" hidden></div>
 <div class="grade">
+<label>Antes do MIDI<select id="preparo"><option value="nada">Usar o áudio como está</option><option value="voz">Remover a música (fica só a voz)</option><option value="fundo">Remover a voz (fica só a música)</option></select></label>
+<label>Separação<select id="qualidade"><option value="rapida">Rápida</option><option value="melhor">Melhor (bem mais lenta)</option></select></label>
 <label>Tipo<select id="modo"><option value="melodia">Só a melodia (use a voz)</option><option value="completo">Todas as notas</option></select></label>
 <label>BPM<input id="bpm" type="number" value="120" min="30" max="300"></label>
 <label>Confiança <b></b><input id="confianca" type="range" min="0.1" max="0.8" step="0.05" value="0.4"></label>
@@ -57,7 +59,7 @@ label{font-size:.9rem;display:block}label b{color:var(--cor)}
 <label>Nota mais grave (Hz) <b></b><input id="minimo" type="range" min="30" max="500" step="10" value="140"></label>
 <label>Nota mais aguda (Hz) <b></b><input id="maximo" type="range" min="400" max="3000" step="50" value="1050"></label>
 </div>
-<div class="linha"><button id="bMidi">Gerar MIDI</button><button class="sec" id="bAbrir">Abrir pasta</button></div>
+<div class="linha"><button id="bMidi">Gerar MIDI</button><button class="sec" id="bSeparar">Só separar (sem MIDI)</button><button class="sec" id="bAbrir">Abrir pasta</button></div>
 <div class="aviso" id="aMidi"></div>
 <small>Muitas notas: aumente confiança e duração. Faltando notas: diminua a confiança.</small>
 </section>
@@ -104,12 +106,13 @@ $("upload").onchange=()=>{const f=$("upload").files[0]; if(!f)return;
     await listar(d.nome); $("aMidi").textContent="Selecionado: "+d.nome; $("upload").value="";
   });
 };
-$("bMidi").onclick=()=>tarefa($("bMidi"),$("aMidi"),"Gerando MIDI, pode demorar alguns minutos...",async()=>{
+$("bMidi").onclick=()=>tarefa($("bMidi"),$("aMidi"),"Processando, pode demorar vários minutos...",async()=>{
   if(!$("arquivo").value) throw new Error("Escolha um áudio primeiro.");
   const dados={};
-  for(const k of ["arquivo","modo","bpm","confianca","juncao","duracao","minimo","maximo"]) dados[k]=$(k).value;
+  for(const k of ["preparo","qualidade","arquivo","modo","bpm","confianca","juncao","duracao","minimo","maximo"]) dados[k]=$(k).value;
   const d=await api("/midi",JSON.stringify(dados));
   const a=document.createElement("a"); a.href="/pegar?t="+T+"&nome="+encodeURIComponent(d.nome); a.textContent="Salvar cópia";
+  await listar(dados.arquivo);
   $("aMidi").replaceChildren("Pronto: "+d.nome+" ("+d.notas+" notas). Está na pasta de saída. ",a);
 });
 async function verPasta(){$("pasta").value=(await (await fetch("/pasta?t="+T)).json()).pasta}
@@ -122,6 +125,16 @@ function mudarPasta(botao,corpo){
 $("bProcurar").onclick=()=>mudarPasta($("bProcurar"),()=>({escolher:true}));
 $("pasta").onclick=()=>{if(!$("bProcurar").disabled)$("bProcurar").click()};
 verPasta();
+$("bSeparar").onclick=()=>tarefa($("bSeparar"),$("aMidi"),"Separando, pode demorar vários minutos...",async()=>{
+  if(!$("arquivo").value) throw new Error("Escolha um áudio primeiro.");
+  const d=await api("/separar",JSON.stringify({arquivo:$("arquivo").value,qualidade:$("qualidade").value}));
+  await listar($("arquivo").value); $("aMidi").textContent="Pronto:\n"+d.voz+"\n"+d.fundo;
+});
+$("preparo").onchange=()=>{
+  const fundo=$("preparo").value==="fundo";
+  $("modo").value=fundo?"completo":"melodia"; $("minimo").value=fundo?30:140; $("maximo").value=fundo?3000:1050;
+  $("minimo").oninput(); $("maximo").oninput();
+};
 $("bAbrir").onclick=()=>api("/abrir","{}");
 document.querySelectorAll("input[type=range]").forEach(r=>{const b=r.parentNode.querySelector("b");const f=()=>b.textContent=r.value;r.oninput=f;f()});
 listar();

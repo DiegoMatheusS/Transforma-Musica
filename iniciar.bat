@@ -25,6 +25,24 @@ exit /b
 if errorlevel 1 goto erro
 
 :ferramentas
+set "SEP=%USERPROFILE%\demucs_env"
+set "DPY=%SEP%\Scripts\python.exe"
+"%DPY%" -c "import demucs, torchaudio, soundfile" >nul 2>nul
+if not errorlevel 1 goto abrir
+echo Instalando o separador de voz. O download e grande e demora...
+py -3.12 -m venv "%SEP%"
+if exist "%DPY%" goto separador
+call py install 3.12
+py -3.12 -m venv "%SEP%"
+if exist "%DPY%" goto separador
+echo Nao consegui preparar o separador. O restante vai funcionar.
+goto abrir
+
+:separador
+"%DPY%" -m pip install torch==2.5.1 torchaudio==2.5.1 "numpy<2" soundfile demucs
+if errorlevel 1 echo A instalacao do separador falhou. Tire um print.
+
+:abrir
 where yt-dlp >nul 2>nul
 if errorlevel 1 winget install -e --id yt-dlp.yt-dlp
 "%MPY%" app.py
