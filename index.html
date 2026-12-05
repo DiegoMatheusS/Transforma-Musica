@@ -34,6 +34,8 @@ label{font-size:.9rem;display:block}label b{color:var(--cor)}
 <main>
 <h1>Piano Studio</h1>
 <p>Baixe o áudio, gere o MIDI e leve para o LMMS.</p>
+<label style="margin-top:10px"><input type="checkbox" id="noPc" style="width:auto;margin-right:8px">Notificar também no Windows</label>
+<div class="aviso" id="aNoPc"></div>
 
 <section>
 <h2>Pasta de saída</h2>
@@ -118,22 +120,30 @@ function avisar(titulo,texto){
   const n=document.createElement("div"); n.className="nota"; n.title="Clique para fechar";
   const b=document.createElement("b"); b.textContent=titulo; n.append(b,texto);
   n.onclick=()=>n.remove(); $("avisos").append(n); setTimeout(()=>n.remove(),12000);
-  if("Notification" in window && Notification.permission==="granted") new Notification(titulo,{body:texto});
+  if($("noPc").checked && "Notification" in window && Notification.permission==="granted") new Notification(titulo,{body:texto});
 }
-function pedirAviso(){
-  if("Notification" in window && Notification.permission==="default") Notification.requestPermission();
-}
+try{$("noPc").checked=localStorage.getItem("noPc")==="1"}catch(e){}
+$("noPc").onchange=async()=>{
+  const guardar=()=>{try{localStorage.setItem("noPc",$("noPc").checked?"1":"0")}catch(e){}};
+  $("aNoPc").textContent="";
+  if($("noPc").checked){
+    const p="Notification" in window?await Notification.requestPermission():"denied";
+    if(p!=="granted"){$("noPc").checked=false;$("aNoPc").textContent="O navegador não liberou. Clique no ícone ao lado do endereço e permita as notificações."}
+    else avisar("Notificações ativadas","Os avisos também vão aparecer no Windows.");
+  }
+  guardar();
+};
 async function tarefa(botao,aviso,texto,fn){
   botao.disabled=true; aviso.className="aviso"; aviso.textContent=texto;
   try{await fn()}catch(e){aviso.className="aviso erro";aviso.textContent=e.message;avisar("Falhou: "+botao.textContent,e.message)}
   botao.disabled=false;
 }
-$("bBaixar").onclick=()=>(pedirAviso(),tarefa($("bBaixar"),$("aBaixar"),"Baixando, aguarde...",async()=>{
+$("bBaixar").onclick=()=>tarefa($("bBaixar"),$("aBaixar"),"Baixando, aguarde...",async()=>{
   const link=$("link").value;
   const d=await api("/baixar",JSON.stringify({link}));
   await listar(d.nome); $("aBaixar").textContent="Pronto: "+d.nome; if($("link").value===link) $("link").value="";
   avisar("Download concluído",d.nome);
-}));
+});
 let origem={botao:"bEscolher",aviso:"aEnvio"};
 $("bEscolher").onclick=()=>{origem={botao:"bEscolher",aviso:"aEnvio"};$("upload").click()};
 $("upload").onchange=()=>{const f=$("upload").files[0]; if(!f)return; const o=origem;
@@ -142,7 +152,7 @@ $("upload").onchange=()=>{const f=$("upload").files[0]; if(!f)return; const o=or
     await listar(d.nome); $(o.aviso).textContent="Selecionado: "+d.nome; $("upload").value="";
   });
 };
-$("bMidi").onclick=()=>(pedirAviso(),tarefa($("bMidi"),$("aMidi"),"Processando, pode demorar vários minutos...",async()=>{
+$("bMidi").onclick=()=>tarefa($("bMidi"),$("aMidi"),"Processando, pode demorar vários minutos...",async()=>{
   if(!$("arquivo").value) throw new Error("Escolha um áudio primeiro.");
   const dados={};
   for(const k of ["preparo","qualidade","arquivo","modo","bpm","confianca","juncao","duracao","minimo","maximo"]) dados[k]=$(k).value;
@@ -151,7 +161,7 @@ $("bMidi").onclick=()=>(pedirAviso(),tarefa($("bMidi"),$("aMidi"),"Processando, 
   await listar();
   $("aMidi").replaceChildren("Pronto: "+d.nome+" ("+d.notas+" notas). Está na pasta do MIDI. ",a);
   avisar("MIDI pronto",d.nome);
-}));
+});
 function mostrarPastas(d){$("pasta").value=d.pasta; $("pastaMidi").value=d.midi; $("pastaVoz").value=d.voz; $("pastaFundo").value=d.fundo}
 async function verPasta(){mostrarPastas(await (await fetch("/pasta?t="+T)).json())}
 function mudarPasta(botao,corpo){
@@ -167,7 +177,6 @@ function linkArquivo(nome,texto){
   const a=document.createElement("a"); a.href="/pegar?t="+T+"&nome="+encodeURIComponent(nome); a.textContent=texto; return a;
 }
 function separar(botao,tipo,aviso){
-  pedirAviso();
   const musica=$("musica").value, qualidade=$("qualidade").value;
   tarefa(botao,aviso,"Separando, pode demorar vários minutos...",async()=>{
     if(!musica) throw new Error("Escolha uma música primeiro.");
