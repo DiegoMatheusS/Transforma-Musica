@@ -46,12 +46,19 @@ label{font-size:.9rem;display:block}label b{color:var(--cor)}
 </section>
 
 <section>
-<h2>2. Gerar MIDI</h2>
+<h2>2. Separar voz e música (.wav)</h2>
+<div class="linha"><select id="musica" aria-label="Música para separar"></select><button class="sec" id="bEscolher2">Escolher do PC</button></div>
+<div class="grade"><label>Separação<select id="qualidade"><option value="rapida">Rápida</option><option value="melhor">Melhor (bem mais lenta)</option></select></label></div>
+<div class="linha"><button id="bVoz">Só a voz (.wav)</button><button id="bFundo">Música sem voz (.wav)</button></div>
+<div class="aviso" id="aSeparar"></div>
+</section>
+
+<section>
+<h2>3. Gerar MIDI</h2>
 <div class="linha"><select id="arquivo"></select><button class="sec" id="bEscolher">Escolher do PC</button><input type="file" id="upload" accept=".wav,.mp3,.m4a,.flac,.ogg" hidden></div>
 <div class="grade">
 <label>Ajustes<select id="ajuste"><option value="site">Igual ao site (Basic Pitch)</option><option value="limpa">Melodia limpa (uma nota por vez)</option></select></label>
 <label>Antes do MIDI<select id="preparo"><option value="nada">Usar o áudio como está</option><option value="voz">Remover a música (fica só a voz)</option><option value="fundo">Remover a voz (fica só a música)</option></select></label>
-<label>Separação<select id="qualidade"><option value="rapida">Rápida</option><option value="melhor">Melhor (bem mais lenta)</option></select></label>
 <label>Tipo<select id="modo"><option value="completo">Todas as notas</option><option value="melodia">Só a melodia (use a voz)</option></select></label>
 <label>BPM<input id="bpm" type="number" value="120" min="30" max="300"></label>
 <label>Confiança <b></b><input id="confianca" type="range" min="0.1" max="0.8" step="0.05" value="0.3"></label>
@@ -60,7 +67,7 @@ label{font-size:.9rem;display:block}label b{color:var(--cor)}
 <label>Nota mais grave (Hz) <b></b><input id="minimo" type="range" min="20" max="500" step="10" value="20"></label>
 <label>Nota mais aguda (Hz) <b></b><input id="maximo" type="range" min="400" max="3000" step="50" value="3000"></label>
 </div>
-<div class="linha"><button id="bMidi">Gerar MIDI</button><button class="sec" id="bSeparar">Só separar (sem MIDI)</button><button class="sec" id="bAbrir">Abrir pasta</button></div>
+<div class="linha"><button id="bMidi">Gerar MIDI</button><button class="sec" id="bAbrir">Abrir pasta</button></div>
 <div class="aviso" id="aMidi"></div>
 <small>Muitas notas: aumente confiança e duração. Faltando notas: diminua a confiança.</small>
 </section>
@@ -88,8 +95,10 @@ async function api(rota,corpo){
 }
 async function listar(escolher){
   const nomes=await (await fetch("/arquivos?t="+T)).json();
-  $("arquivo").replaceChildren(...(nomes.length?nomes.map(n=>new Option(n,n)):[new Option("Nenhum áudio ainda","")]));
-  if(escolher) $("arquivo").value=escolher;
+  for(const id of ["arquivo","musica"]){
+    $(id).replaceChildren(...(nomes.length?nomes.map(n=>new Option(n,n)):[new Option("Nenhum áudio ainda","")]));
+    if(escolher) $(id).value=escolher;
+  }
 }
 async function tarefa(botao,aviso,texto,fn){
   botao.disabled=true; aviso.className="aviso"; aviso.textContent=texto;
@@ -126,11 +135,23 @@ function mudarPasta(botao,corpo){
 $("bProcurar").onclick=()=>mudarPasta($("bProcurar"),()=>({escolher:true}));
 $("pasta").onclick=()=>{if(!$("bProcurar").disabled)$("bProcurar").click()};
 verPasta();
-$("bSeparar").onclick=()=>tarefa($("bSeparar"),$("aMidi"),"Separando, pode demorar vários minutos...",async()=>{
-  if(!$("arquivo").value) throw new Error("Escolha um áudio primeiro.");
-  const d=await api("/separar",JSON.stringify({arquivo:$("arquivo").value,qualidade:$("qualidade").value}));
-  await listar($("arquivo").value); $("aMidi").textContent="Pronto:\n"+d.voz+"\n"+d.fundo;
-});
+function linkArquivo(nome,texto){
+  const a=document.createElement("a"); a.href="/pegar?t="+T+"&nome="+encodeURIComponent(nome); a.textContent=texto; return a;
+}
+function separar(botao,tipo){
+  tarefa(botao,$("aSeparar"),"Separando, pode demorar vários minutos...",async()=>{
+    const musica=$("musica").value;
+    if(!musica) throw new Error("Escolha uma música primeiro.");
+    const d=await api("/separar",JSON.stringify({arquivo:musica,qualidade:$("qualidade").value}));
+    await listar(d[tipo]); $("musica").value=musica;
+    const player=document.createElement("audio"); player.controls=true; player.style.cssText="display:block;width:100%;margin:8px 0";
+    player.src=linkArquivo(d[tipo]).href;
+    $("aSeparar").replaceChildren("Pronto, salvo na pasta de saída: "+d[tipo],player,linkArquivo(d[tipo],"Baixar .wav"));
+  });
+}
+$("bVoz").onclick=()=>separar($("bVoz"),"voz");
+$("bFundo").onclick=()=>separar($("bFundo"),"fundo");
+$("bEscolher2").onclick=()=>$("upload").click();
 const AJUSTES={
   site:{modo:"completo",confianca:0.3,juncao:0.5,duracao:128,minimo:20,maximo:3000},
   limpa:{modo:"melodia",confianca:0.4,juncao:0.6,duracao:180,minimo:140,maximo:1050}
