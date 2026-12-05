@@ -1,0 +1,192 @@
+"""Piano Studio: site local para baixar audio e gerar MIDI."""
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, urlparse
+
+AQUI = Path(__file__).resolve().parent
+CONFIG = Path.home() / ".piano_studio.json"
+PADRAO = Path.home() / "Downloads" / "PianoStudio"
+PORTA = int(os.environ.get("PIANO_PORTA", "8765"))
+TOKEN = secrets.token_hex(16)
+AUDIOS = {".wav", ".mp3", ".m4a", ".flac", ".ogg"}
+SITES_VIDEO = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"}
+TRAVA = threading.Lock()
+
+
+def ler_pasta():
+    try:
+        pasta = Path(json.loads(CONFIG.read_text(encoding="utf-8"))["pasta"])
+        pasta.mkdir(parents=True, exist_ok=True)
+        return pasta
+    except (OSError, ValueError, KeyError, TypeError):
+        return PADRAO
+
+
+def salvar_pasta(caminho):
+    global PASTA
+    pasta = Path(caminho.strip().strip('"'))
+    if not pasta.is_absolute():
+        raise RuntimeError("Informe o caminho completo, por exemplo E:\\CRIACAO")
+    pasta.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps({"pasta": str(pasta)}), encoding="utf-8")
+    PASTA = pasta
+
+
+def escolher_pasta():
+    codigo = ("import tkinter as tk; from tkinter import filedialog; r=tk.Tk(); r.withdraw(); "
+              "r.attributes('-topmost', True); print(filedialog.askdirectory(title='Pasta de saida'))")
+    return rodar([sys.executable, "-c", codigo]).strip()
+
+
+PASTA = ler_pasta()
+
+
+def rodar(comando):
+    ambiente = dict(os.environ, PYTHONUTF8="1")
+    r = subprocess.run(comando, capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", env=ambiente)
+    if r.returncode:
+        linhas = [x for x in (r.stderr or r.stdout).splitlines() if x.strip()]
+        raise RuntimeError("\n".join(linhas[-4:]) or "Falha sem mensagem.")
+    return r.stdout
+
+
+def baixar(link):
+    alvo = urlparse(link)
+    if alvo.scheme not in ("http", "https") or alvo.hostname not in SITES_VIDEO:
+        raise RuntimeError("Cole um link valido do YouTube.")
+    if not shutil.which("yt-dlp") or not shutil.which("ffmpeg"):
+        raise RuntimeError("yt-dlp ou ffmpeg nao encontrado. No CMD: winget install yt-dlp.yt-dlp")
+    saida = rodar(["yt-dlp", "--no-playlist", "--encoding", "utf-8", "-x", "--audio-format", "wav",
+                   "-o", str(PASTA / "%(title)s.%(ext)s"), "--no-simulate",
+                   "--print", "after_move:filepath", "--", link])
+    return Path(saida.strip().splitlines()[-1]).name
+
+
+def arquivo_seguro(nome):
+    caminho = PASTA / Path(nome).name
+    if not caminho.is_file():
+        raise RuntimeError("Arquivo nao encontrado.")
+    return caminho
+
+
+def converter(d):
+    entrada = arquivo_seguro(d["arquivo"])
+    modo = "melodia" if d.get("modo") == "melodia" else "completo"
+
+    def numero(chave, menor, maior):
+        return str(min(maior, max(menor, float(d[chave]))))
+
+    saida = PASTA / f"{entrada.stem} ({modo}).mid"
+    n = 2
+    while saida.exists():
+        saida = PASTA / f"{entrada.stem} ({modo}) {n}.mid"
+        n += 1
+    texto = rodar([sys.executable, str(AQUI / "midi.py"), str(entrada), str(saida), modo,
+                   numero("confianca", 0.05, 0.95), numero("juncao", 0.05, 0.95),
+                   numero("duracao", 20, 1000), numero("minimo", 20, 2000),
+                   numero("maximo", 100, 5000), numero("bpm", 30, 300)])
+    achado = re.search(r"NOTAS (\d+)", texto)
+    return {"nome": saida.name, "notas": int(achado.group(1)) if achado else 0}
+
+
+class Site(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def enviar(self, codigo, corpo, tipo="application/json", extra=None):
+        if isinstance(corpo, (dict, list)):
+            corpo = json.dumps(corpo).encode()
+        self.send_response(codigo)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(corpo)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(corpo)
+
+    def local(self):
+        return self.headers.get("Host") in (f"127.0.0.1:{PORTA}", f"localhost:{PORTA}")
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        q = parse_qs(url.query)
+        if not self.local():
+            return self.enviar(403, {"erro": "Acesso negado."})
+        if url.path == "/":
+            html = (AQUI / "index.html").read_text(encoding="utf-8").replace("__TOKEN__", TOKEN)
+            return self.enviar(200, html.encode(), "text/html; charset=utf-8")
+        if q.get("t", [""])[0] != TOKEN:
+            return self.enviar(403, {"erro": "Atualize a pagina."})
+        if url.path == "/pasta":
+            return self.enviar(200, {"pasta": str(PASTA)})
+        if url.path == "/arquivos":
+            lista = sorted((p for p in PASTA.iterdir() if p.suffix.lower() in AUDIOS),
+                           key=lambda p: p.stat().st_mtime, reverse=True)
+            return self.enviar(200, [p.name for p in lista])
+        if url.path == "/pegar":
+            try:
+                p = arquivo_seguro(q.get("nome", [""])[0])
+            except RuntimeError as e:
+                return self.enviar(404, {"erro": str(e)})
+            return self.enviar(200, p.read_bytes(), "application/octet-stream",
+                               {"Content-Disposition": "attachment; filename*=UTF-8''" + quote(p.name)})
+        self.enviar(404, {"erro": "Nao existe."})
+
+    def do_POST(self):
+        url = urlparse(self.path)
+        if not self.local() or self.headers.get("X-Token") != TOKEN:
+            return self.enviar(403, {"erro": "Atualize a pagina."})
+        try:
+            tamanho = int(self.headers.get("Content-Length", 0))
+            if tamanho > 500 * 1024 * 1024:
+                raise RuntimeError("Arquivo maior que 500 MB.")
+            corpo = self.rfile.read(tamanho)
+            if url.path == "/enviar":
+                nome = Path(parse_qs(url.query)["nome"][0]).name
+                nome = re.sub(r'[<>:"/\\|?*]', "_", nome)
+                if Path(nome).suffix.lower() not in AUDIOS:
+                    raise RuntimeError("Use WAV, MP3, M4A, FLAC ou OGG.")
+                (PASTA / nome).write_bytes(corpo)
+                return self.enviar(200, {"nome": nome})
+            dados = json.loads(corpo or b"{}")
+            if url.path == "/abrir":
+                if hasattr(os, "startfile"):
+                    os.startfile(PASTA)
+                return self.enviar(200, {})
+            with TRAVA:
+                if url.path == "/pasta":
+                    caminho = escolher_pasta() if dados.get("escolher") else dados.get("caminho", "")
+                    if caminho:
+                        salvar_pasta(caminho)
+                    return self.enviar(200, {"pasta": str(PASTA)})
+                if url.path == "/baixar":
+                    return self.enviar(200, {"nome": baixar(dados["link"].strip())})
+                if url.path == "/midi":
+                    return self.enviar(200, converter(dados))
+            self.enviar(404, {"erro": "Nao existe."})
+        except Exception as e:
+            self.enviar(400, {"erro": str(e)})
+
+
+if __name__ == "__main__":
+    PASTA.mkdir(parents=True, exist_ok=True)
+    endereco = f"http://127.0.0.1:{PORTA}"
+    try:
+        servidor = ThreadingHTTPServer(("127.0.0.1", PORTA), Site)
+    except OSError:
+        webbrowser.open(endereco)
+        sys.exit("O Piano Studio ja parece estar aberto.")
+    print(f"Piano Studio em {endereco}\nDeixe esta janela aberta. Feche para encerrar.")
+    if not os.environ.get("PIANO_SEM_NAVEGADOR"):
+        threading.Timer(1, webbrowser.open, [endereco]).start()
+    servidor.serve_forever()

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Piano Studio</title>
+<style>
+:root{--fundo:#0d1520;--caixa:#162231;--linha:#26384d;--texto:#e8f0f7;--fraco:#8fa6bd;--cor:#7cc4e8}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Segoe UI",system-ui,sans-serif;background:var(--fundo);color:var(--texto);line-height:1.5}
+.teclas{height:14px;background:repeating-linear-gradient(90deg,#e8f0f7 0 22px,#0d1520 22px 24px)}
+main{max-width:760px;margin:auto;padding:28px 18px 60px}
+h1{font:600 2.1rem Georgia,serif}h2{font:600 1.15rem Georgia,serif;margin-bottom:12px}
+p,small{color:var(--fraco)}
+section{background:var(--caixa);border:1px solid var(--linha);border-radius:14px;padding:20px;margin-top:18px}
+input,select{width:100%;padding:11px;border-radius:8px;border:1px solid var(--linha);background:var(--fundo);color:var(--texto);font:inherit}
+input[type=range]{padding:0;border:0;accent-color:var(--cor)}
+button,.link{padding:11px 18px;border-radius:8px;border:0;background:var(--cor);color:#08131d;font:600 .95rem inherit;cursor:pointer;text-decoration:none;display:inline-block}
+button:disabled{opacity:.45;cursor:wait}
+.sec,.link{background:transparent;border:1px solid var(--linha);color:var(--texto)}
+.linha{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.linha>input,.linha>select{flex:1;min-width:200px}
+.grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:14px 0}
+label{font-size:.9rem;display:block}label b{color:var(--cor)}
+.link.destaque{background:var(--cor);color:#08131d;border-color:var(--cor);font-weight:600}
+.aviso{margin-top:10px;white-space:pre-wrap;color:var(--fraco)}.erro{color:#ff9d9d}
+.aviso a{color:var(--cor)}
+</style>
+</head>
+<body>
+<div class="teclas"></div>
+<main>
+<h1>Piano Studio</h1>
+<p>Baixe o áudio, gere o MIDI e leve para o LMMS.</p>
+
+<section>
+<h2>Pasta de saída</h2>
+<div class="linha"><input id="pasta" aria-label="Pasta de saída"><button class="sec" id="bProcurar">Procurar</button><button id="bSalvar">Salvar</button></div>
+<small>Escolha uma vez. O programa lembra nas próximas aberturas.</small>
+<div class="aviso" id="aPasta"></div>
+</section>
+
+<section>
+<h2>1. Baixar áudio do YouTube</h2>
+<div class="linha"><input id="link" placeholder="Cole o link aqui"><button id="bBaixar">Baixar WAV</button></div>
+<small>Use vídeos seus ou que você tenha permissão para baixar.</small>
+<div class="aviso" id="aBaixar"></div>
+</section>
+
+<section>
+<h2>2. Gerar MIDI</h2>
+<div class="linha"><select id="arquivo"></select><button class="sec" id="bEscolher">Escolher do PC</button><input type="file" id="upload" accept=".wav,.mp3,.m4a,.flac,.ogg" hidden></div>
+<div class="grade">
+<label>Tipo<select id="modo"><option value="melodia">Só a melodia (use a voz)</option><option value="completo">Todas as notas</option></select></label>
+<label>BPM<input id="bpm" type="number" value="120" min="30" max="300"></label>
+<label>Confiança <b></b><input id="confianca" type="range" min="0.1" max="0.8" step="0.05" value="0.4"></label>
+<label>Juntar notas <b></b><input id="juncao" type="range" min="0.2" max="0.9" step="0.05" value="0.6"></label>
+<label>Duração mínima (ms) <b></b><input id="duracao" type="range" min="50" max="500" step="10" value="180"></label>
+<label>Nota mais grave (Hz) <b></b><input id="minimo" type="range" min="30" max="500" step="10" value="140"></label>
+<label>Nota mais aguda (Hz) <b></b><input id="maximo" type="range" min="400" max="3000" step="50" value="1050"></label>
+</div>
+<div class="linha"><button id="bMidi">Gerar MIDI</button><button class="sec" id="bAbrir">Abrir pasta</button></div>
+<div class="aviso" id="aMidi"></div>
+<small>Muitas notas: aumente confiança e duração. Faltando notas: diminua a confiança.</small>
+</section>
+
+<section>
+<h2>Não ficou bom? Use um destes sites</h2>
+<div class="linha" style="margin-bottom:14px">
+<a class="link destaque" target="_blank" rel="noopener" href="https://vocalremover.org">Remover voz (vocalremover.org)</a>
+<a class="link destaque" target="_blank" rel="noopener" href="https://basicpitch.spotify.com">Gerar MIDI (Basic Pitch)</a>
+</div>
+<p>Outras opções para separar a voz:</p>
+<div class="linha">
+<a class="link" target="_blank" rel="noopener" href="https://moises.ai">Moises</a>
+<a class="link" target="_blank" rel="noopener" href="https://mvsep.com">MVSEP</a>
+<a class="link" target="_blank" rel="noopener" href="https://www.bandlab.com">BandLab</a>
+<a class="link" target="_blank" rel="noopener" href="https://github.com/Anjok07/ultimatevocalremovergui">UVR (programa)</a>
+</div>
+</section>
+</main>
+<script>
+const T="__TOKEN__", $=id=>document.getElementById(id);
+async function api(rota,corpo){
+  const r=await fetch(rota,{method:"POST",headers:{"X-Token":T},body:corpo});
+  const d=await r.json(); if(!r.ok) throw new Error(d.erro); return d;
+}
+async function listar(escolher){
+  const nomes=await (await fetch("/arquivos?t="+T)).json();
+  $("arquivo").replaceChildren(...(nomes.length?nomes.map(n=>new Option(n,n)):[new Option("Nenhum áudio ainda","")]));
+  if(escolher) $("arquivo").value=escolher;
+}
+async function tarefa(botao,aviso,texto,fn){
+  botao.disabled=true; aviso.className="aviso"; aviso.textContent=texto;
+  try{await fn()}catch(e){aviso.className="aviso erro";aviso.textContent=e.message}
+  botao.disabled=false;
+}
+$("bBaixar").onclick=()=>tarefa($("bBaixar"),$("aBaixar"),"Baixando, aguarde...",async()=>{
+  const d=await api("/baixar",JSON.stringify({link:$("link").value}));
+  await listar(d.nome); $("aBaixar").textContent="Pronto: "+d.nome; $("link").value="";
+});
+$("bEscolher").onclick=()=>$("upload").click();
+$("upload").onchange=()=>{const f=$("upload").files[0]; if(!f)return;
+  tarefa($("bEscolher"),$("aMidi"),"Carregando...",async()=>{
+    const d=await api("/enviar?nome="+encodeURIComponent(f.name),f);
+    await listar(d.nome); $("aMidi").textContent="Selecionado: "+d.nome; $("upload").value="";
+  });
+};
+$("bMidi").onclick=()=>tarefa($("bMidi"),$("aMidi"),"Gerando MIDI, pode demorar alguns minutos...",async()=>{
+  if(!$("arquivo").value) throw new Error("Escolha um áudio primeiro.");
+  const dados={};
+  for(const k of ["arquivo","modo","bpm","confianca","juncao","duracao","minimo","maximo"]) dados[k]=$(k).value;
+  const d=await api("/midi",JSON.stringify(dados));
+  const a=document.createElement("a"); a.href="/pegar?t="+T+"&nome="+encodeURIComponent(d.nome); a.textContent="Salvar cópia";
+  $("aMidi").replaceChildren("Pronto: "+d.nome+" ("+d.notas+" notas). Está na pasta de saída. ",a);
+});
+async function verPasta(){$("pasta").value=(await (await fetch("/pasta?t="+T)).json()).pasta}
+function mudarPasta(botao,corpo){
+  tarefa(botao,$("aPasta"),"Aguarde...",async()=>{
+    const d=await api("/pasta",JSON.stringify(corpo()));
+    $("pasta").value=d.pasta; $("aPasta").textContent="Saída: "+d.pasta; await listar();
+  });
+}
+$("bProcurar").onclick=()=>mudarPasta($("bProcurar"),()=>({escolher:true}));
+$("bSalvar").onclick=()=>mudarPasta($("bSalvar"),()=>({caminho:$("pasta").value}));
+verPasta();
+$("bAbrir").onclick=()=>api("/abrir","{}");
+document.querySelectorAll("input[type=range]").forEach(r=>{const b=r.parentNode.querySelector("b");const f=()=>b.textContent=r.value;r.oninput=f;f()});
+listar();
+</script>
+</body>
+</html>
