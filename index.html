@@ -21,6 +21,9 @@ button:disabled{opacity:.45;cursor:wait}
 .grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:14px 0}
 label{font-size:.9rem;display:block}label b{color:var(--cor)}
 .link.destaque{background:var(--cor);color:#08131d;border-color:var(--cor);font-weight:600}
+#avisos{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;width:min(360px,calc(100% - 32px))}
+.nota{background:var(--caixa);border:1px solid var(--cor);border-radius:10px;padding:12px 14px;overflow-wrap:anywhere;cursor:pointer;box-shadow:0 8px 24px #0008}
+.nota b{display:block;color:var(--cor)}
 .aviso:empty{display:none}
 .aviso{margin-top:10px;white-space:pre-wrap;color:var(--fraco)}.erro{color:#ff9d9d}
 .aviso a{color:var(--cor)}
@@ -96,6 +99,7 @@ label{font-size:.9rem;display:block}label b{color:var(--cor)}
 </div>
 </section>
 </main>
+<div id="avisos" role="status" aria-live="polite"></div>
 <script>
 const T="__TOKEN__", $=id=>document.getElementById(id);
 async function api(rota,corpo){
@@ -110,15 +114,26 @@ async function listar(escolher){
     const alvo=escolher||atual; if(nomes.includes(alvo)) $(id).value=alvo;
   }
 }
+function avisar(titulo,texto){
+  const n=document.createElement("div"); n.className="nota"; n.title="Clique para fechar";
+  const b=document.createElement("b"); b.textContent=titulo; n.append(b,texto);
+  n.onclick=()=>n.remove(); $("avisos").append(n); setTimeout(()=>n.remove(),12000);
+  if("Notification" in window && Notification.permission==="granted") new Notification(titulo,{body:texto});
+}
+function pedirAviso(){
+  if("Notification" in window && Notification.permission==="default") Notification.requestPermission();
+}
 async function tarefa(botao,aviso,texto,fn){
   botao.disabled=true; aviso.className="aviso"; aviso.textContent=texto;
-  try{await fn()}catch(e){aviso.className="aviso erro";aviso.textContent=e.message}
+  try{await fn()}catch(e){aviso.className="aviso erro";aviso.textContent=e.message;avisar("Falhou: "+botao.textContent,e.message)}
   botao.disabled=false;
 }
-$("bBaixar").onclick=()=>tarefa($("bBaixar"),$("aBaixar"),"Baixando, aguarde...",async()=>{
-  const d=await api("/baixar",JSON.stringify({link:$("link").value}));
-  await listar(d.nome); $("aBaixar").textContent="Pronto: "+d.nome; $("link").value="";
-});
+$("bBaixar").onclick=()=>(pedirAviso(),tarefa($("bBaixar"),$("aBaixar"),"Baixando, aguarde...",async()=>{
+  const link=$("link").value;
+  const d=await api("/baixar",JSON.stringify({link}));
+  await listar(d.nome); $("aBaixar").textContent="Pronto: "+d.nome; if($("link").value===link) $("link").value="";
+  avisar("Download concluído",d.nome);
+}));
 let origem={botao:"bEscolher",aviso:"aEnvio"};
 $("bEscolher").onclick=()=>{origem={botao:"bEscolher",aviso:"aEnvio"};$("upload").click()};
 $("upload").onchange=()=>{const f=$("upload").files[0]; if(!f)return; const o=origem;
@@ -127,7 +142,7 @@ $("upload").onchange=()=>{const f=$("upload").files[0]; if(!f)return; const o=or
     await listar(d.nome); $(o.aviso).textContent="Selecionado: "+d.nome; $("upload").value="";
   });
 };
-$("bMidi").onclick=()=>tarefa($("bMidi"),$("aMidi"),"Processando, pode demorar vários minutos...",async()=>{
+$("bMidi").onclick=()=>(pedirAviso(),tarefa($("bMidi"),$("aMidi"),"Processando, pode demorar vários minutos...",async()=>{
   if(!$("arquivo").value) throw new Error("Escolha um áudio primeiro.");
   const dados={};
   for(const k of ["preparo","qualidade","arquivo","modo","bpm","confianca","juncao","duracao","minimo","maximo"]) dados[k]=$(k).value;
@@ -135,7 +150,8 @@ $("bMidi").onclick=()=>tarefa($("bMidi"),$("aMidi"),"Processando, pode demorar v
   const a=document.createElement("a"); a.href="/pegar?t="+T+"&nome="+encodeURIComponent(d.nome); a.textContent="Salvar cópia";
   await listar();
   $("aMidi").replaceChildren("Pronto: "+d.nome+" ("+d.notas+" notas). Está na pasta do MIDI. ",a);
-});
+  avisar("MIDI pronto",d.nome);
+}));
 function mostrarPastas(d){$("pasta").value=d.pasta; $("pastaMidi").value=d.midi; $("pastaVoz").value=d.voz; $("pastaFundo").value=d.fundo}
 async function verPasta(){mostrarPastas(await (await fetch("/pasta?t="+T)).json())}
 function mudarPasta(botao,corpo){
@@ -151,6 +167,7 @@ function linkArquivo(nome,texto){
   const a=document.createElement("a"); a.href="/pegar?t="+T+"&nome="+encodeURIComponent(nome); a.textContent=texto; return a;
 }
 function separar(botao,tipo,aviso){
+  pedirAviso();
   const musica=$("musica").value, qualidade=$("qualidade").value;
   tarefa(botao,aviso,"Separando, pode demorar vários minutos...",async()=>{
     if(!musica) throw new Error("Escolha uma música primeiro.");
@@ -159,6 +176,7 @@ function separar(botao,tipo,aviso){
     const player=document.createElement("audio"); player.controls=true; player.style.cssText="display:block;width:100%;margin:8px 0";
     player.src=linkArquivo(d[tipo]).href;
     aviso.replaceChildren("Pronto: "+d[tipo]+" salvo em "+$(tipo==="voz"?"pastaVoz":"pastaFundo").value,player,linkArquivo(d[tipo],"Baixar .wav"));
+    avisar(tipo==="voz"?"Voz separada":"Música sem voz pronta",d[tipo]);
   });
 }
 $("bVoz").onclick=()=>separar($("bVoz"),"voz",$("aVoz"));
