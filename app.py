@@ -17,6 +17,9 @@ AQUI = Path(__file__).resolve().parent
 CONFIG = Path.home() / ".piano_studio.json"
 PADRAO = Path.home() / "Downloads" / "PianoStudio"
 DEMUCS = Path(os.environ.get("PIANO_DEMUCS", Path.home() / "demucs_env" / "Scripts" / "python.exe"))
+CRIACAO = Path(os.environ.get("PIANO_CRIACAO", "E:/CRIAÇÃO"))
+PASTAS_SEPARACAO = {"voz": ("pasta_voz", "Só voz"), "fundo": ("pasta_fundo", "Melodia")}
+CHAVES = {"midi": "pasta_midi", "voz": "pasta_voz", "fundo": "pasta_fundo"}
 PORTA = int(os.environ.get("PIANO_PORTA", "8765"))
 TOKEN = secrets.token_hex(16)
 AUDIOS = {".wav", ".mp3", ".m4a", ".flac", ".ogg"}
@@ -52,8 +55,17 @@ def salvar_pasta(caminho, chave):
     CONFIG.write_text(json.dumps({**ler_config(), chave: str(pasta)}), encoding="utf-8")
     if chave == "pasta_midi":
         PASTA_MIDI = pasta
-    else:
+    elif chave == "pasta":
         PASTA = pasta
+
+
+def pasta_separada(tipo):
+    """Pasta escolhida; senao E:/CRIACAO (se existir); senao a pasta de saida."""
+    chave, nome = PASTAS_SEPARACAO[tipo]
+    escolhida = ler_config().get(chave)
+    if escolhida:
+        return Path(escolhida)
+    return CRIACAO / nome if CRIACAO.is_dir() else PASTA
 
 
 def pasta_midi():
@@ -62,7 +74,8 @@ def pasta_midi():
 
 
 def pastas():
-    return {"pasta": str(PASTA), "midi": str(pasta_midi())}
+    return {"pasta": str(PASTA), "midi": str(pasta_midi()),
+            "voz": str(pasta_separada("voz")), "fundo": str(pasta_separada("fundo"))}
 
 
 def escolher_pasta():
@@ -108,6 +121,10 @@ def baixar(link):
 def arquivo_seguro(nome):
     base = pasta_midi() if Path(nome).suffix.lower() == ".mid" else PASTA
     caminho = base / Path(nome).name
+    if not caminho.is_file() and Path(nome).suffix.lower() != ".mid":
+        for tipo in PASTAS_SEPARACAO:
+            if (pasta_separada(tipo) / Path(nome).name).is_file():
+                return pasta_separada(tipo) / Path(nome).name
     if not caminho.is_file():
         raise RuntimeError("Arquivo nao encontrado.")
     return caminho
@@ -116,22 +133,24 @@ def arquivo_seguro(nome):
 def separar(entrada, qualidade):
     """Gera dois audios: so a voz e sem a voz. Devolve os caminhos."""
     base = re.sub(r" \((so voz|sem voz)\)$", "", entrada.stem)
-    voz = PASTA / f"{base} (so voz).wav"
-    fundo = PASTA / f"{base} (sem voz).wav"
+    voz = pasta_separada("voz") / f"{base} (so voz).wav"
+    fundo = pasta_separada("fundo") / f"{base} (sem voz).wav"
     if entrada in (voz, fundo):
         raise RuntimeError("Esse audio ja foi separado. Escolha a musica original ou 'Usar como esta'.")
     if not DEMUCS.is_file():
         raise RuntimeError("Separador nao instalado. Feche tudo e abra o iniciar.bat de novo.")
     modelo = "htdemucs_ft" if qualidade == "melhor" else "htdemucs"
-    chave = (str(entrada), entrada.stat().st_mtime, str(voz.parent))
+    voz.parent.mkdir(parents=True, exist_ok=True)
+    fundo.parent.mkdir(parents=True, exist_ok=True)
+    chave = (str(entrada), entrada.stat().st_mtime, str(voz), str(fundo))
     with FILAS["separar"]:
         if SEPARADOS.get(chave) != modelo or not (voz.is_file() and fundo.is_file()):
             SEPARADOS.pop(chave, None)
             with tempfile.TemporaryDirectory(dir=voz.parent) as temp:
                 rodar([str(DEMUCS), "-m", "demucs", "-n", modelo, "--two-stems=vocals",
                        "--filename", "{stem}.{ext}", "-o", temp, str(entrada)])
-                os.replace(Path(temp) / modelo / "vocals.wav", voz)
-                os.replace(Path(temp) / modelo / "no_vocals.wav", fundo)
+                shutil.move(Path(temp) / modelo / "vocals.wav", voz)
+                shutil.move(Path(temp) / modelo / "no_vocals.wav", fundo)
             SEPARADOS[chave] = modelo
     return voz, fundo
 
@@ -193,9 +212,11 @@ class Site(BaseHTTPRequestHandler):
         if url.path == "/pasta":
             return self.enviar(200, pastas())
         if url.path == "/arquivos":
-            lista = sorted((p for p in PASTA.iterdir() if p.suffix.lower() in AUDIOS),
+            pastas_audio = {PASTA, pasta_separada("voz"), pasta_separada("fundo")}
+            lista = sorted((p for d in pastas_audio if d.is_dir() for p in d.iterdir()
+                            if p.suffix.lower() in AUDIOS),
                            key=lambda p: p.stat().st_mtime, reverse=True)
-            return self.enviar(200, [p.name for p in lista])
+            return self.enviar(200, list(dict.fromkeys(p.name for p in lista)))
         if url.path == "/pegar":
             try:
                 p = arquivo_seguro(q.get("nome", [""])[0])
@@ -230,7 +251,7 @@ class Site(BaseHTTPRequestHandler):
                 with FILAS["pasta"]:
                     caminho = escolher_pasta() if dados.get("escolher") else dados.get("caminho", "")
                     if caminho:
-                        salvar_pasta(caminho, "pasta_midi" if dados.get("tipo") == "midi" else "pasta")
+                        salvar_pasta(caminho, CHAVES.get(dados.get("tipo"), "pasta"))
                 return self.enviar(200, pastas())
             if url.path == "/baixar":
                 with FILAS["baixar"]:

@@ -48,6 +48,9 @@ label{font-size:.9rem;display:block}label b{color:var(--cor)}
 
 <section>
 <h2>2. Separar voz e música (.wav)</h2>
+<div class="linha" style="margin-bottom:10px"><input id="pastaVoz" aria-label="Pasta da voz" readonly style="cursor:pointer"><button class="sec" id="bPastaVoz">Pasta da voz</button></div>
+<div class="linha" style="margin-bottom:10px"><input id="pastaFundo" aria-label="Pasta da música sem voz" readonly style="cursor:pointer"><button class="sec" id="bPastaFundo">Pasta da melodia</button></div>
+<div class="aviso" id="aPastas2" style="margin:0 0 10px"></div>
 <div class="linha"><select id="musica" aria-label="Música para separar"></select><button class="sec" id="bEscolher2">Escolher do PC</button></div>
 <div class="grade"><label>Separação<select id="qualidade"><option value="rapida">Rápida</option><option value="melhor">Melhor (bem mais lenta)</option></select></label></div>
 <div class="linha"><button id="bVoz">Só a voz (.wav)</button><button id="bFundo">Música sem voz (.wav)</button></div>
@@ -133,7 +136,7 @@ $("bMidi").onclick=()=>tarefa($("bMidi"),$("aMidi"),"Processando, pode demorar v
   await listar();
   $("aMidi").replaceChildren("Pronto: "+d.nome+" ("+d.notas+" notas). Está na pasta do MIDI. ",a);
 });
-function mostrarPastas(d){$("pasta").value=d.pasta; $("pastaMidi").value=d.midi}
+function mostrarPastas(d){$("pasta").value=d.pasta; $("pastaMidi").value=d.midi; $("pastaVoz").value=d.voz; $("pastaFundo").value=d.fundo}
 async function verPasta(){mostrarPastas(await (await fetch("/pasta?t="+T)).json())}
 function mudarPasta(botao,corpo){
   tarefa(botao,$("aPasta"),"Aguarde...",async()=>{
@@ -155,7 +158,7 @@ function separar(botao,tipo,aviso){
     await listar();
     const player=document.createElement("audio"); player.controls=true; player.style.cssText="display:block;width:100%;margin:8px 0";
     player.src=linkArquivo(d[tipo]).href;
-    aviso.replaceChildren("Pronto, salvo na pasta de saída: "+d[tipo],player,linkArquivo(d[tipo],"Baixar .wav"));
+    aviso.replaceChildren("Pronto: "+d[tipo]+" salvo em "+$(tipo==="voz"?"pastaVoz":"pastaFundo").value,player,linkArquivo(d[tipo],"Baixar .wav"));
   });
 }
 $("bVoz").onclick=()=>separar($("bVoz"),"voz",$("aVoz"));
@@ -168,6 +171,13 @@ const AJUSTES={
 $("ajuste").onchange=()=>{
   for(const [k,v] of Object.entries(AJUSTES[$("ajuste").value])){$(k).value=v; if($(k).oninput)$(k).oninput()}
 };
+for(const [tipo,botao,campo] of [["voz","bPastaVoz","pastaVoz"],["fundo","bPastaFundo","pastaFundo"]]){
+  $(botao).onclick=()=>tarefa($(botao),$("aPastas2"),"Aguarde...",async()=>{
+    const d=await api("/pasta",JSON.stringify({escolher:true,tipo}));
+    mostrarPastas(d); $("aPastas2").textContent="Será salvo em: "+d[tipo]; await listar();
+  });
+  $(campo).onclick=()=>{if(!$(botao).disabled)$(botao).click()};
+}
 $("bAbrir").onclick=()=>api("/abrir",JSON.stringify({tipo:"midi"}));
 $("bPastaMidi").onclick=()=>tarefa($("bPastaMidi"),$("aPastaMidi"),"Aguarde...",async()=>{
   const d=await api("/pasta",JSON.stringify({escolher:true,tipo:"midi"}));

@@ -13,6 +13,6 @@ O site também separa a voz da música (Demucs).
 Na primeira vez o programa instala o Python 3.10 e o Basic Pitch.
 O download de áudio usa `yt-dlp` e `ffmpeg`.
 
-Escolha a pasta de saída no próprio site; ela fica salva. O padrão é `Downloads/PianoStudio`. O MIDI pode ter uma pasta própria.
+Escolha a pasta de saída no próprio site; ela fica salva. O padrão é `Downloads/PianoStudio`. O MIDI pode ter uma pasta própria. Se existir `E:\CRIAÇÃO`, a voz vai para `Só voz` e a música sem voz para `Melodia`.
 
 Use apenas conteúdo seu ou que você tenha permissão para baixar e publicar.
