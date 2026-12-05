@@ -43,8 +43,10 @@ def salvar_pasta(caminho):
 
 def escolher_pasta():
     codigo = ("import tkinter as tk; from tkinter import filedialog; r=tk.Tk(); r.withdraw(); "
-              "r.attributes('-topmost', True); print(filedialog.askdirectory(title='Pasta de saida'))")
-    return rodar([sys.executable, "-c", codigo]).strip()
+              "r.attributes('-topmost', True); print(filedialog.askdirectory(title='Pasta de saida', initialdir=sys.argv[1]))")
+    documentos = Path.home() / "Documents"
+    inicial = documentos if documentos.is_dir() else Path.home()
+    return rodar([sys.executable, "-c", "import sys; " + codigo, str(inicial)]).strip()
 
 
 PASTA = ler_pasta()
