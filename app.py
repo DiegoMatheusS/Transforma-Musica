@@ -42,11 +42,17 @@ def salvar_pasta(caminho):
 
 
 def escolher_pasta():
-    codigo = ("import tkinter as tk; from tkinter import filedialog; r=tk.Tk(); r.withdraw(); "
-              "r.attributes('-topmost', True); print(filedialog.askdirectory(title='Pasta de saida', initialdir=sys.argv[1]))")
-    documentos = Path.home() / "Documents"
-    inicial = documentos if documentos.is_dir() else Path.home()
-    return rodar([sys.executable, "-c", "import sys; " + codigo, str(inicial)]).strip()
+    # Janela nativa do Windows: nao depende do tkinter, que falta em algumas instalacoes.
+    codigo = (
+        "[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "$f=New-Object System.Windows.Forms.Form; $f.TopMost=$true; "
+        "$d=New-Object System.Windows.Forms.FolderBrowserDialog; "
+        "$d.Description='Escolha a pasta de saida'; "
+        "$d.SelectedPath=[Environment]::GetFolderPath('MyDocuments'); "
+        "if($d.ShowDialog($f) -eq 'OK'){$d.SelectedPath}; $f.Dispose()"
+    )
+    return rodar(["powershell", "-NoProfile", "-STA", "-Command", codigo]).strip()
 
 
 PASTA = ler_pasta()
