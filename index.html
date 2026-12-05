@@ -49,15 +49,16 @@ label{font-size:.9rem;display:block}label b{color:var(--cor)}
 <h2>2. Gerar MIDI</h2>
 <div class="linha"><select id="arquivo"></select><button class="sec" id="bEscolher">Escolher do PC</button><input type="file" id="upload" accept=".wav,.mp3,.m4a,.flac,.ogg" hidden></div>
 <div class="grade">
+<label>Ajustes<select id="ajuste"><option value="site">Igual ao site (Basic Pitch)</option><option value="limpa">Melodia limpa (uma nota por vez)</option></select></label>
 <label>Antes do MIDI<select id="preparo"><option value="nada">Usar o áudio como está</option><option value="voz">Remover a música (fica só a voz)</option><option value="fundo">Remover a voz (fica só a música)</option></select></label>
 <label>Separação<select id="qualidade"><option value="rapida">Rápida</option><option value="melhor">Melhor (bem mais lenta)</option></select></label>
-<label>Tipo<select id="modo"><option value="melodia">Só a melodia (use a voz)</option><option value="completo">Todas as notas</option></select></label>
+<label>Tipo<select id="modo"><option value="completo">Todas as notas</option><option value="melodia">Só a melodia (use a voz)</option></select></label>
 <label>BPM<input id="bpm" type="number" value="120" min="30" max="300"></label>
-<label>Confiança <b></b><input id="confianca" type="range" min="0.1" max="0.8" step="0.05" value="0.4"></label>
-<label>Juntar notas <b></b><input id="juncao" type="range" min="0.2" max="0.9" step="0.05" value="0.6"></label>
-<label>Duração mínima (ms) <b></b><input id="duracao" type="range" min="50" max="500" step="10" value="180"></label>
-<label>Nota mais grave (Hz) <b></b><input id="minimo" type="range" min="30" max="500" step="10" value="140"></label>
-<label>Nota mais aguda (Hz) <b></b><input id="maximo" type="range" min="400" max="3000" step="50" value="1050"></label>
+<label>Confiança <b></b><input id="confianca" type="range" min="0.1" max="0.8" step="0.05" value="0.3"></label>
+<label>Juntar notas <b></b><input id="juncao" type="range" min="0.2" max="0.9" step="0.05" value="0.5"></label>
+<label>Duração mínima (ms) <b></b><input id="duracao" type="range" min="50" max="500" step="1" value="128"></label>
+<label>Nota mais grave (Hz) <b></b><input id="minimo" type="range" min="20" max="500" step="10" value="20"></label>
+<label>Nota mais aguda (Hz) <b></b><input id="maximo" type="range" min="400" max="3000" step="50" value="3000"></label>
 </div>
 <div class="linha"><button id="bMidi">Gerar MIDI</button><button class="sec" id="bSeparar">Só separar (sem MIDI)</button><button class="sec" id="bAbrir">Abrir pasta</button></div>
 <div class="aviso" id="aMidi"></div>
@@ -130,10 +131,12 @@ $("bSeparar").onclick=()=>tarefa($("bSeparar"),$("aMidi"),"Separando, pode demor
   const d=await api("/separar",JSON.stringify({arquivo:$("arquivo").value,qualidade:$("qualidade").value}));
   await listar($("arquivo").value); $("aMidi").textContent="Pronto:\n"+d.voz+"\n"+d.fundo;
 });
-$("preparo").onchange=()=>{
-  const fundo=$("preparo").value==="fundo";
-  $("modo").value=fundo?"completo":"melodia"; $("minimo").value=fundo?30:140; $("maximo").value=fundo?3000:1050;
-  $("minimo").oninput(); $("maximo").oninput();
+const AJUSTES={
+  site:{modo:"completo",confianca:0.3,juncao:0.5,duracao:128,minimo:20,maximo:3000},
+  limpa:{modo:"melodia",confianca:0.4,juncao:0.6,duracao:180,minimo:140,maximo:1050}
+};
+$("ajuste").onchange=()=>{
+  for(const [k,v] of Object.entries(AJUSTES[$("ajuste").value])){$(k).value=v; if($(k).oninput)$(k).oninput()}
 };
 $("bAbrir").onclick=()=>api("/abrir","{}");
 document.querySelectorAll("input[type=range]").forEach(r=>{const b=r.parentNode.querySelector("b");const f=()=>b.textContent=r.value;r.oninput=f;f()});

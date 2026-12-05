@@ -57,7 +57,9 @@ def main():
     modelo = build_icassp_2022_model_path(FilenameSuffix.onnx)
     _, midi, eventos = predict(
         entrada, modelo, onset_threshold=juncao, frame_threshold=confianca,
-        minimum_note_length=duracao, minimum_frequency=minimo,
+        minimum_note_length=duracao,
+        # abaixo do La0 (27,5 Hz) o Basic Pitch zera as notas; nesse caso, sem limite
+        minimum_frequency=minimo if minimo > 30 else None,
         maximum_frequency=maximo, midi_tempo=bpm)
     if not eventos:
         sys.exit("Nenhuma nota encontrada. Diminua a confianca.")
