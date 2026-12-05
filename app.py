@@ -24,23 +24,43 @@ SITES_VIDEO = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube
 TRAVA = threading.Lock()
 
 
-def ler_pasta():
+def ler_config():
     try:
-        pasta = Path(json.loads(CONFIG.read_text(encoding="utf-8"))["pasta"])
+        dados = json.loads(CONFIG.read_text(encoding="utf-8"))
+        return dados if isinstance(dados, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def ler_pasta(chave, padrao):
+    try:
+        pasta = Path(ler_config()[chave])
         pasta.mkdir(parents=True, exist_ok=True)
         return pasta
-    except (OSError, ValueError, KeyError, TypeError):
-        return PADRAO
+    except (OSError, KeyError, TypeError):
+        return padrao
 
 
-def salvar_pasta(caminho):
-    global PASTA
+def salvar_pasta(caminho, chave):
+    global PASTA, PASTA_MIDI
     pasta = Path(caminho.strip().strip('"'))
     if not pasta.is_absolute():
         raise RuntimeError("Informe o caminho completo, por exemplo E:\\CRIACAO")
     pasta.mkdir(parents=True, exist_ok=True)
-    CONFIG.write_text(json.dumps({"pasta": str(pasta)}), encoding="utf-8")
-    PASTA = pasta
+    CONFIG.write_text(json.dumps({**ler_config(), chave: str(pasta)}), encoding="utf-8")
+    if chave == "pasta_midi":
+        PASTA_MIDI = pasta
+    else:
+        PASTA = pasta
+
+
+def pasta_midi():
+    """Enquanto nao for escolhida, o MIDI vai para a mesma pasta dos audios."""
+    return PASTA_MIDI or PASTA
+
+
+def pastas():
+    return {"pasta": str(PASTA), "midi": str(pasta_midi())}
 
 
 def escolher_pasta():
@@ -57,7 +77,8 @@ def escolher_pasta():
     return rodar(["powershell", "-NoProfile", "-STA", "-Command", codigo]).strip()
 
 
-PASTA = ler_pasta()
+PASTA = ler_pasta("pasta", PADRAO)
+PASTA_MIDI = ler_pasta("pasta_midi", None)
 
 
 def rodar(comando):
@@ -83,7 +104,8 @@ def baixar(link):
 
 
 def arquivo_seguro(nome):
-    caminho = PASTA / Path(nome).name
+    base = pasta_midi() if Path(nome).suffix.lower() == ".mid" else PASTA
+    caminho = base / Path(nome).name
     if not caminho.is_file():
         raise RuntimeError("Arquivo nao encontrado.")
     return caminho
@@ -117,10 +139,12 @@ def converter(d):
     def numero(chave, menor, maior):
         return str(min(maior, max(menor, float(d[chave]))))
 
-    saida = PASTA / f"{entrada.stem} ({modo}).mid"
+    destino = pasta_midi()
+    destino.mkdir(parents=True, exist_ok=True)
+    saida = destino / f"{entrada.stem} ({modo}).mid"
     n = 2
     while saida.exists():
-        saida = PASTA / f"{entrada.stem} ({modo}) {n}.mid"
+        saida = destino / f"{entrada.stem} ({modo}) {n}.mid"
         n += 1
     texto = rodar([sys.executable, str(AQUI / "midi.py"), str(entrada), str(saida), modo,
                    numero("confianca", 0.05, 0.95), numero("juncao", 0.05, 0.95),
@@ -159,7 +183,7 @@ class Site(BaseHTTPRequestHandler):
         if q.get("t", [""])[0] != TOKEN:
             return self.enviar(403, {"erro": "Atualize a pagina."})
         if url.path == "/pasta":
-            return self.enviar(200, {"pasta": str(PASTA)})
+            return self.enviar(200, pastas())
         if url.path == "/arquivos":
             lista = sorted((p for p in PASTA.iterdir() if p.suffix.lower() in AUDIOS),
                            key=lambda p: p.stat().st_mtime, reverse=True)
@@ -192,14 +216,14 @@ class Site(BaseHTTPRequestHandler):
             dados = json.loads(corpo or b"{}")
             if url.path == "/abrir":
                 if hasattr(os, "startfile"):
-                    os.startfile(PASTA)
+                    os.startfile(pasta_midi() if dados.get("tipo") == "midi" else PASTA)
                 return self.enviar(200, {})
             with TRAVA:
                 if url.path == "/pasta":
                     caminho = escolher_pasta() if dados.get("escolher") else dados.get("caminho", "")
                     if caminho:
-                        salvar_pasta(caminho)
-                    return self.enviar(200, {"pasta": str(PASTA)})
+                        salvar_pasta(caminho, "pasta_midi" if dados.get("tipo") == "midi" else "pasta")
+                    return self.enviar(200, pastas())
                 if url.path == "/baixar":
                     return self.enviar(200, {"nome": baixar(dados["link"].strip())})
                 if url.path == "/separar":
